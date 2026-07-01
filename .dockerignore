@@ -1,0 +1,18 @@
+# Python
+.venv/
+**/__pycache__/
+*.pyc
+
+# Node / Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Local data & DB (mounted as volumes at runtime)
+data/
+*.db
+*.sqlite*
+
+# Misc
+.git/
+.DS_Store

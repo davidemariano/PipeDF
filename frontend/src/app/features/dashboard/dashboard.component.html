@@ -1,0 +1,36 @@
+<div class="dashboard">
+  <!-- Header -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h2 class="fw-bold text-dark mb-1">Strumenti PDF</h2>
+      <p class="text-muted mb-0">Tutti gli strumenti per visualizzare e modificare i tuoi documenti.</p>
+    </div>
+    <div class="search-box">
+      <i class="bi bi-search"></i>
+      <input type="text" class="form-control" placeholder="Cerca uno strumento..."
+        [(ngModel)]="query" name="toolSearch" autocomplete="off" />
+    </div>
+  </div>
+
+  <div *ngIf="noMatches" class="text-center text-muted py-5">
+    <i class="bi bi-search fs-1 d-block mb-2"></i>
+    Nessuno strumento trovato per "<strong>{{ query }}</strong>".
+  </div>
+
+  <!-- Categories -->
+  <ng-container *ngFor="let cat of categories">
+    <section class="mb-4" *ngIf="hasResults(cat)">
+      <h6 class="category-title text-uppercase text-muted mb-3">{{ cat }}</h6>
+      <div class="tool-grid">
+        <button class="tool-card" *ngFor="let tool of toolsIn(cat)" (click)="open(tool)">
+          <span class="badge-new" *ngIf="tool.badge">{{ tool.badge }}</span>
+          <span class="tool-icon" [style.background]="tool.color">
+            <i class="bi" [ngClass]="tool.icon"></i>
+          </span>
+          <span class="tool-name">{{ tool.name }}</span>
+          <span class="tool-desc">{{ tool.desc }}</span>
+        </button>
+      </div>
+    </section>
+  </ng-container>
+</div>

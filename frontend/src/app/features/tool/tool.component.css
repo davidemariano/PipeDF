@@ -1,0 +1,85 @@
+.tool-page {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.btn-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 1.5rem;
+  flex-shrink: 0;
+}
+
+.work-card {
+  border-radius: 18px;
+}
+
+.drop-zone {
+  border: 2px dashed #c9cedb;
+  border-radius: 16px;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  background: #f7f8fb;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.drop-zone:hover { border-color: #7c5cff; background: #f3f0ff; }
+.drop-zone.drag-over { border-color: #2bb673; background: #ecfbf2; transform: scale(1.01); }
+.drop-zone i { font-size: 2.6rem; color: #7c5cff; display: block; margin-bottom: 0.5rem; }
+
+.picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid #dfe3ec;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #f7f8fb;
+  cursor: pointer;
+}
+.picker:hover { border-color: #7c5cff; }
+.picker i { font-size: 1.3rem; color: #e5472d; }
+.picker span { color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.file-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.file-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #eceef3;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  background: #fff;
+}
+
+.success-circle {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #e7f8ef;
+  color: #2bb673;
+  font-size: 2.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

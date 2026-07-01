@@ -1,0 +1,11 @@
+fastapi[standard]
+sqlalchemy
+psycopg2-binary
+pymupdf
+pytesseract
+Pillow
+python-multipart
+python-docx
+python-pptx
+openpyxl
+pdf2docx

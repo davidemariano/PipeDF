@@ -1,0 +1,60 @@
+<div class="h-100 d-flex flex-column">
+  <!-- Brand -->
+  <div class="p-3 border-bottom border-secondary brand" routerLink="/" role="button">
+    <i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i>
+    <span class="fw-bold">PipeDF</span>
+  </div>
+
+  <div class="p-3 flex-grow-1 overflow-auto">
+    <button class="btn btn-light w-100 rounded-pill mb-3 fw-semibold" routerLink="/">
+      <i class="bi bi-grid-3x3-gap-fill me-2"></i>Tutti gli strumenti
+    </button>
+    <button class="btn btn-outline-light w-100 rounded-pill mb-4" routerLink="/editor">
+      <i class="bi bi-pencil-square me-2"></i>Apri Editor
+    </button>
+
+    <h6 class="text-uppercase text-muted mb-3 small"><i class="bi bi-clock-history me-2"></i>Recenti</h6>
+
+    <div *ngIf="recentFiles.length === 0" class="text-center text-muted mt-4">
+      <i class="bi bi-inbox fs-2"></i>
+      <p class="mt-2 small">Nessun file processato.</p>
+    </div>
+
+    <div class="recent-list">
+      <div *ngFor="let file of recentFiles" class="recent-item" (click)="downloadFile(file)">
+        <div class="d-flex w-100 justify-content-between align-items-center">
+          <small class="text-truncate flex-grow-1 pe-2" [title]="file.filename">{{ file.filename }}</small>
+          <span class="badge rounded-pill">{{ file.tool_used }}</span>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+          <small class="text-muted meta">
+            {{ file.created_at | date:'dd/MM HH:mm' }} • {{ file.metadata_info?.pages || 0 }} pag.
+          </small>
+          <div class="item-actions">
+            <button *ngIf="isPdf(file)" (click)="openInEditor(file, $event)" title="Apri nell'editor"><i class="bi bi-pencil"></i></button>
+            <button (click)="downloadFile(file); $event.stopPropagation()" title="Scarica"><i class="bi bi-download"></i></button>
+            <button class="del" (click)="deleteRef(file, $event)" title="Rimuovi dalla libreria"><i class="bi bi-trash"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Path integrity modal -->
+<div *ngIf="errorMessage" class="modal-backdrop fade show"></div>
+<div *ngIf="errorMessage" class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true">
+  <div class="modal-dialog modal-dialog-centered" role="document">
+    <div class="modal-content bg-dark text-white border-danger shadow">
+      <div class="modal-header border-bottom border-danger">
+        <h5 class="modal-title"><i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>Errore File</h5>
+        <button type="button" class="btn-close btn-close-white" aria-label="Close" (click)="closeErrorModal()"></button>
+      </div>
+      <div class="modal-body"><p>{{ errorMessage }}</p></div>
+      <div class="modal-footer border-top border-secondary">
+        <button type="button" class="btn btn-secondary" (click)="closeErrorModal()">Annulla</button>
+        <button type="button" class="btn btn-danger" *ngIf="pendingId" (click)="confirmRemovePending()">Rimuovi Riferimento</button>
+      </div>
+    </div>
+  </div>
+</div>

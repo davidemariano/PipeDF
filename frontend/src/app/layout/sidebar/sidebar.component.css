@@ -1,0 +1,57 @@
+.brand {
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+}
+.brand i { font-size: 1.3rem; }
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-item {
+  background: #2a2f3a;
+  border: 1px solid #3a4150;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.recent-item:hover {
+  background: #333a47;
+  border-color: #5a6478;
+}
+
+.recent-item .badge {
+  background: #7c5cff;
+  font-size: 0.6rem;
+  font-weight: 600;
+}
+
+.recent-item .meta {
+  font-size: 0.68rem;
+}
+
+.item-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.recent-item:hover .item-actions { opacity: 1; }
+.item-actions button {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: #3d4452;
+  color: #cfd3dc;
+  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.item-actions button:hover { background: #505a6b; color: #fff; }
+.item-actions button.del:hover { background: #e5472d; color: #fff; }

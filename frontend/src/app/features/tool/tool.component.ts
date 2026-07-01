@@ -1,0 +1,150 @@
+import { Component, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ApiService } from '../../core/api.service';
+import { LibraryService } from '../../core/library.service';
+import { findTool } from '../../core/tool-catalog';
+import { ProcessedFile, ToolDef } from '../../core/models';
+
+@Component({
+  selector: 'app-tool',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink],
+  templateUrl: './tool.component.html',
+  styleUrl: './tool.component.css',
+})
+export class ToolComponent implements OnInit {
+  tool!: ToolDef;
+  files: File[] = [];
+  fileA: File | null = null;
+  fileB: File | null = null;
+  params: Record<string, any> = {};
+
+  isDragOver = false;
+  isProcessing = false;
+  errorMsg: string | null = null;
+  result: ProcessedFile | null = null;
+
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private api: ApiService,
+    private library: LibraryService,
+  ) {}
+
+  ngOnInit(): void {
+    this.route.paramMap.subscribe((p) => {
+      const id = p.get('id') || '';
+      const tool = findTool(id);
+      if (!tool) {
+        this.router.navigate(['/']);
+        return;
+      }
+      if (tool.interactive === 'editor') {
+        this.router.navigate(['/editor'], { queryParams: { tool: tool.id } });
+        return;
+      }
+      this.tool = tool;
+      this.reset();
+    });
+  }
+
+  reset(): void {
+    this.files = [];
+    this.fileA = null;
+    this.fileB = null;
+    this.result = null;
+    this.errorMsg = null;
+    this.params = {};
+    (this.tool.params || []).forEach((pr) => (this.params[pr.key] = pr.default));
+  }
+
+  // ---- file handling ---------------------------------------------------- //
+  onDragOver(e: DragEvent) { e.preventDefault(); this.isDragOver = true; }
+  onDragLeave(e: DragEvent) { e.preventDefault(); this.isDragOver = false; }
+
+  onDrop(e: DragEvent) {
+    e.preventDefault();
+    this.isDragOver = false;
+    if (e.dataTransfer?.files?.length) this.addFiles(Array.from(e.dataTransfer.files));
+  }
+
+  onFileInput(e: Event) {
+    const input = e.target as HTMLInputElement;
+    if (input.files?.length) this.addFiles(Array.from(input.files));
+    input.value = '';
+  }
+
+  private addFiles(incoming: File[]) {
+    if (this.tool.multiple) {
+      this.files = [...this.files, ...incoming];
+    } else {
+      this.files = [incoming[0]];
+    }
+  }
+
+  removeFile(i: number) { this.files.splice(i, 1); }
+  moveFile(i: number, dir: number) {
+    const j = i + dir;
+    if (j < 0 || j >= this.files.length) return;
+    [this.files[i], this.files[j]] = [this.files[j], this.files[i]];
+  }
+
+  onPick(which: 'a' | 'b', e: Event) {
+    const input = e.target as HTMLInputElement;
+    if (input.files?.length) {
+      if (which === 'a') this.fileA = input.files[0];
+      else this.fileB = input.files[0];
+    }
+  }
+
+  get canProcess(): boolean {
+    if (this.isProcessing) return false;
+    if (this.tool.twoFiles) return !!(this.fileA && this.fileB);
+    if (this.tool.multiple) return this.files.length >= (this.tool.minFiles || 1);
+    return this.files.length === 1;
+  }
+
+  // ---- processing ------------------------------------------------------- //
+  process(): void {
+    if (!this.canProcess) return;
+    this.isProcessing = true;
+    this.errorMsg = null;
+    this.result = null;
+
+    const fd = new FormData();
+    if (this.tool.twoFiles) {
+      fd.append('file_a', this.fileA!);
+      fd.append('file_b', this.fileB!);
+    } else if (this.tool.multiple) {
+      this.files.forEach((f) => fd.append('files', f));
+      if (this.tool.endpoint === 'images_to_pdf') fd.append('tool', this.tool.name);
+    } else {
+      fd.append('file', this.files[0]);
+    }
+    (this.tool.params || []).forEach((pr) => {
+      let v = this.params[pr.key];
+      if (v === undefined || v === null) v = '';
+      fd.append(pr.key, String(v));
+    });
+
+    this.api.process(this.tool.endpoint, fd).subscribe({
+      next: (res) => {
+        this.isProcessing = false;
+        this.result = res;
+        this.library.notifyChange();
+      },
+      error: (err) => {
+        this.isProcessing = false;
+        this.errorMsg = err?.error?.detail || 'Errore durante l\'elaborazione del file.';
+      },
+    });
+  }
+
+  download(): void {
+    if (this.result) window.open(this.api.downloadFileUrl(this.result.output_path), '_blank');
+  }
+
+  sizeMB(bytes: number): string { return (bytes / 1024 / 1024).toFixed(2); }
+}

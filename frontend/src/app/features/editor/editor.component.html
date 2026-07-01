@@ -1,0 +1,183 @@
+<div class="editor-wrap">
+
+  <!-- ============ EMPTY STATE ============ -->
+  <div *ngIf="!pdfDoc" class="empty-state">
+    <div class="d-flex align-items-center gap-2 mb-4">
+      <button class="btn btn-light btn-icon" routerLink="/"><i class="bi bi-arrow-left"></i></button>
+      <h3 class="fw-bold mb-0">{{ presetTitle }}</h3>
+    </div>
+    <div class="drop-zone" [class.drag-over]="isDragOver"
+      (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)"
+      (click)="fileInput.click()">
+      <i class="bi bi-cloud-arrow-up"></i>
+      <h5>Apri un PDF per iniziare</h5>
+      <p class="text-muted mb-0 small">Trascina il file qui oppure clicca per selezionarlo</p>
+      <input #fileInput type="file" accept=".pdf" hidden (change)="onFilePick($event)" />
+    </div>
+  </div>
+
+  <!-- ============ WORKSPACE ============ -->
+  <div *ngIf="pdfDoc" class="workspace">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <button class="btn btn-sm btn-light" routerLink="/" title="Indietro"><i class="bi bi-arrow-left"></i></button>
+      <div class="divider"></div>
+      <button class="tbtn" [class.active]="tool==='select'" (click)="tool='select'" title="Seleziona/Sposta"><i class="bi bi-cursor"></i></button>
+      <button class="tbtn" [class.active]="tool==='text'" (click)="tool='text'" title="Testo"><i class="bi bi-fonts"></i></button>
+      <button class="tbtn" [class.active]="tool==='highlight'" (click)="tool='highlight'" title="Evidenzia"><i class="bi bi-highlighter"></i></button>
+      <button class="tbtn" [class.active]="tool==='draw'" (click)="tool='draw'" title="Disegna"><i class="bi bi-pencil"></i></button>
+      <button class="tbtn redact" [class.active]="tool==='redact'" (click)="tool='redact'" title="Censura"><i class="bi bi-eraser-fill"></i></button>
+      <button class="tbtn" [class.active]="tool==='sign'" (click)="tool='sign'" title="Firma"><i class="bi bi-vector-pen"></i></button>
+      <button class="tbtn" [class.active]="tool==='crop'" (click)="tool='crop'" title="Ritaglia"><i class="bi bi-crop"></i></button>
+
+      <!-- contextual controls -->
+      <div class="ctx" *ngIf="tool==='text'">
+        <input type="color" [(ngModel)]="textColor" title="Colore testo" />
+        <input type="number" class="num" [(ngModel)]="textSize" min="6" max="96" title="Dimensione" />
+      </div>
+      <div class="ctx" *ngIf="tool==='draw'">
+        <input type="color" [(ngModel)]="drawColor" title="Colore tratto" />
+      </div>
+      <div class="ctx" *ngIf="tool==='highlight'">
+        <input type="color" [(ngModel)]="highlightColor" title="Colore evidenziatore" />
+      </div>
+      <div class="ctx" *ngIf="tool==='sign'">
+        <button class="btn btn-sm btn-outline-primary" (click)="showSigModal=true">
+          <i class="bi bi-pen me-1"></i>{{ signatureData ? 'Cambia firma' : 'Crea firma' }}
+        </button>
+        <span class="hint" *ngIf="signatureData">Disegna un riquadro sulla pagina per posizionarla.</span>
+      </div>
+      <div class="ctx" *ngIf="tool==='crop' && cropRect">
+        <button class="btn btn-sm btn-warning" (click)="applyCrop()"><i class="bi bi-crop me-1"></i>Applica ritaglio</button>
+        <button class="btn btn-sm btn-outline-secondary" (click)="cropRect=null">Annulla</button>
+      </div>
+
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-light" (click)="setZoom(-0.15)" title="Riduci"><i class="bi bi-zoom-out"></i></button>
+        <span class="small text-muted">{{ (scale*100) | number:'1.0-0' }}%</span>
+        <button class="btn btn-sm btn-light" (click)="setZoom(0.15)" title="Ingrandisci"><i class="bi bi-zoom-in"></i></button>
+        <div class="divider"></div>
+        <button class="btn btn-sm btn-success rounded-pill px-3" [disabled]="!hasEdits()" (click)="save()">
+          <i class="bi bi-save me-1"></i>Salva
+        </button>
+        <button class="btn btn-sm btn-outline-secondary" (click)="closeDoc()" title="Chiudi documento"><i class="bi bi-x-lg"></i></button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <!-- Thumbnails / pages -->
+      <div class="rail">
+        <div class="rail-head">Pagine</div>
+        <div class="thumb" *ngFor="let p of pageOrder; let i = index" [class.active]="i===currentIndex" (click)="goTo(i)">
+          <div class="thumb-img">
+            <img *ngIf="thumbs[p]" [src]="thumbs[p]" />
+            <div *ngIf="!thumbs[p]" class="thumb-load"><span class="spinner-border spinner-border-sm"></span></div>
+          </div>
+          <div class="thumb-no">{{ i + 1 }}</div>
+          <div class="thumb-actions">
+            <button (click)="movePage(i,-1); $event.stopPropagation()" [disabled]="i===0" title="Su"><i class="bi bi-chevron-up"></i></button>
+            <button (click)="movePage(i,1); $event.stopPropagation()" [disabled]="i===pageOrder.length-1" title="Giù"><i class="bi bi-chevron-down"></i></button>
+            <button class="del" (click)="deletePage(i); $event.stopPropagation()" [disabled]="pageOrder.length<=1" title="Elimina"><i class="bi bi-trash"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canvas area -->
+      <div class="canvas-area">
+        <div class="page-shell" [style.width.px]="pageW" [style.height.px]="pageH">
+          <canvas #canvas class="pdf-canvas"></canvas>
+          <div #overlay class="overlay" [attr.data-tool]="tool"
+            (pointerdown)="onPointerDown($event)" (pointermove)="onPointerMove($event); onMoveMove($event)"
+            (pointerup)="onPointerUp($event); endMove()" (pointercancel)="endMove()">
+
+            <!-- existing annotations -->
+            <ng-container *ngFor="let a of pageAnnotations">
+              <!-- highlight -->
+              <div *ngIf="a.type==='highlight'" class="anno hl"
+                [style.left.px]="toPx(a.x0!)" [style.top.px]="toPx(a.y0!)"
+                [style.width.px]="toPx(a.x1!-a.x0!)" [style.height.px]="toPx(a.y1!-a.y0!)"
+                [style.background]="rgbCss(a.color)"
+                (pointerdown)="startMove(a,$event)">
+                <button class="x" (pointerdown)="removeAnno(a,$event)"><i class="bi bi-x"></i></button>
+              </div>
+              <!-- redact -->
+              <div *ngIf="a.type==='redact'" class="anno rd"
+                [style.left.px]="toPx(a.x0!)" [style.top.px]="toPx(a.y0!)"
+                [style.width.px]="toPx(a.x1!-a.x0!)" [style.height.px]="toPx(a.y1!-a.y0!)"
+                (pointerdown)="startMove(a,$event)">
+                <button class="x" (pointerdown)="removeAnno(a,$event)"><i class="bi bi-x"></i></button>
+              </div>
+              <!-- image / signature -->
+              <img *ngIf="a.type==='image'" class="anno img" [src]="a.data"
+                [style.left.px]="toPx(a.x0!)" [style.top.px]="toPx(a.y0!)"
+                [style.width.px]="toPx(a.x1!-a.x0!)" [style.height.px]="toPx(a.y1!-a.y0!)"
+                (pointerdown)="startMove(a,$event)" />
+              <!-- text -->
+              <div *ngIf="a.type==='text'" class="anno txt" [id]="'anno-'+a.id"
+                contenteditable="true" spellcheck="false"
+                [style.left.px]="toPx(a.x0!)" [style.top.px]="toPx(a.y0!)"
+                [style.font-size.px]="toPx(a.size!)" [style.color]="rgbCss(a.color)"
+                (input)="onTextInput(a,$event)" (pointerdown)="startMove(a,$event)">{{ a.text }}</div>
+            </ng-container>
+
+            <!-- SVG draw layer -->
+            <svg class="draw-layer" [attr.width]="pageW" [attr.height]="pageH">
+              <path *ngFor="let d of pageDrawings" [attr.d]="drawPath(d)"
+                [attr.stroke]="rgbCss(d.color)" [attr.stroke-width]="(d.width||2.5)*scale" fill="none"
+                stroke-linecap="round" stroke-linejoin="round"></path>
+              <path *ngIf="pathPreview" [attr.d]="pathPreview" [attr.stroke]="drawColor"
+                stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+
+            <!-- rubber-band preview -->
+            <div *ngIf="preview" class="preview-rect" [class.crop]="tool==='crop'"
+              [style.left.px]="preview.x" [style.top.px]="preview.y"
+              [style.width.px]="preview.w" [style.height.px]="preview.h"></div>
+
+            <!-- committed crop rect -->
+            <div *ngIf="cropRect && cropRect.page===currentPage" class="crop-rect"
+              [style.left.px]="toPx(cropRect.x0!)" [style.top.px]="toPx(cropRect.y0!)"
+              [style.width.px]="toPx(cropRect.x1!-cropRect.x0!)" [style.height.px]="toPx(cropRect.y1!-cropRect.y0!)"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SIGNATURE MODAL ============ -->
+  <div *ngIf="showSigModal" class="modal-backdrop-c">
+    <div class="sig-modal">
+      <div class="sig-head">
+        <strong><i class="bi bi-vector-pen me-2"></i>La tua firma</strong>
+        <button class="btn btn-sm btn-light" (click)="showSigModal=false"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <p class="text-muted small mb-2">Disegna la firma qui sotto oppure carica un'immagine PNG/JPG.</p>
+      <canvas #sigPad class="sig-pad" width="460" height="180"
+        (pointerdown)="sigStart($event)" (pointermove)="sigMove($event)"
+        (pointerup)="sigEnd()" (pointerleave)="sigEnd()"></canvas>
+      <div class="d-flex justify-content-between mt-3">
+        <div class="d-flex gap-2">
+          <button class="btn btn-sm btn-outline-secondary" (click)="clearSig()">Pulisci</button>
+          <label class="btn btn-sm btn-outline-secondary mb-0">
+            Carica immagine<input type="file" accept="image/*" hidden (change)="uploadSig($event)" />
+          </label>
+        </div>
+        <button class="btn btn-sm btn-primary px-4" (click)="confirmSig()">Usa firma</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TOAST ============ -->
+  <div *ngIf="toast" class="result-toast" [class.err]="toast.type==='err'">
+    <i class="bi" [ngClass]="toast.type==='ok' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'"></i>
+    <span class="flex-grow-1">{{ toast.msg }}</span>
+    <button *ngIf="toast.path" class="btn btn-sm btn-light" (click)="downloadResult()"><i class="bi bi-download me-1"></i>Scarica</button>
+    <button class="btn btn-sm btn-link text-white" (click)="toast=null"><i class="bi bi-x-lg"></i></button>
+  </div>
+
+  <!-- ============ BUSY ============ -->
+  <div *ngIf="busy" class="busy-overlay">
+    <div class="spinner-border text-light"></div>
+    <div class="mt-3 text-light">{{ busyText }}</div>
+  </div>
+</div>
