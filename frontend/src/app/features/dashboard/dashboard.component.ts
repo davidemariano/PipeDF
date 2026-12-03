@@ -38,6 +38,8 @@ export class DashboardComponent {
   open(tool: ToolDef): void {
     if (tool.interactive === 'editor') {
       this.router.navigate(['/editor'], { queryParams: { tool: tool.id } });
+    } else if (tool.interactive === 'bulk-redact') {
+      this.router.navigate(['/bulk-redact']);
     } else {
       this.router.navigate(['/tool', tool.id]);
     }

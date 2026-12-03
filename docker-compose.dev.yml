@@ -1,0 +1,13 @@
+# Override di sviluppo: monta i sorgenti del backend nel container e avvia
+# uvicorn con --reload, così le modifiche Python sono attive subito senza
+# rebuild dell'immagine. Il frontend in dev gira fuori da Docker con "ng serve"
+# (vedi dev.sh), quindi la SPA statica non viene servita sulla porta web.
+#
+#   docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  web:
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8080 --reload
+    volumes:
+      - ./backend:/app/backend
+      - ./data/input:/data/input
+      - ./data/output:/data/output

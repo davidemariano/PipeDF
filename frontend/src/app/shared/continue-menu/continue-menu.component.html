@@ -1,0 +1,19 @@
+<button #btn type="button" [class]="btnClass" [hidden]="!isPdf" (click)="toggle($event)"
+  [attr.aria-expanded]="open" [title]="iconOnly ? label : ''" [attr.aria-label]="label">
+  <i class="bi bi-layers" [class.me-2]="!iconOnly"></i>
+  <ng-container *ngIf="!iconOnly">{{ label }}<i class="bi bi-chevron-down ms-2"></i></ng-container>
+</button>
+
+<!-- Moved to <body> on init: see ContinueMenuComponent. -->
+<div #menu class="continue-menu" [class.open]="open" [ngStyle]="pos" role="menu" (click)="$event.stopPropagation()">
+  <div class="menu-head">Applica uno strumento a questo file</div>
+  <div class="menu-body">
+    <div *ngFor="let g of groups" class="menu-group">
+      <div class="group-title">{{ g.category }}</div>
+      <button *ngFor="let t of g.tools" type="button" class="menu-item" role="menuitem" (click)="pick(t, $event)">
+        <span class="ico" [style.background]="t.color"><i class="bi" [ngClass]="t.icon"></i></span>
+        <span class="text-truncate">{{ t.name }}</span>
+      </button>
+    </div>
+  </div>
+</div>

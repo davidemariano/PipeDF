@@ -5,11 +5,12 @@ import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { LibraryService } from '../../core/library.service';
 import { ProcessedFile } from '../../core/models';
+import { ContinueMenuComponent } from '../../shared/continue-menu/continue-menu.component';
 
 @Component({
   selector: 'app-sidebar',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, ContinueMenuComponent],
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.css',
 })

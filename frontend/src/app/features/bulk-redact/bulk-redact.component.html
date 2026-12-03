@@ -1,0 +1,355 @@
+<div class="br-wrap">
+
+  <!-- ============ EMPTY STATE ============ -->
+  <div *ngIf="!sourceDoc" class="empty-state">
+    <div class="d-flex align-items-center gap-2 mb-3">
+      <button class="btn btn-light btn-icon" routerLink="/"><i class="bi bi-arrow-left"></i></button>
+      <h3 class="fw-bold mb-0">Censura Massiva</h3>
+    </div>
+    <p class="text-muted">
+      Disegna le zone su una pagina e aggiungile come blocco a tutte le pagine o solo ad alcune.
+      Puoi creare più blocchi per pagine diverse ed esportare tutto alla fine.
+    </p>
+    <div class="drop-zone" [class.drag-over]="isDragOver"
+      (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)"
+      (click)="fileInput.click()">
+      <i class="bi bi-cloud-arrow-up"></i>
+      <h5>Apri un PDF per iniziare</h5>
+      <p class="text-muted mb-0 small">Trascina il file qui oppure clicca per selezionarlo</p>
+      <input #fileInput type="file" accept=".pdf" hidden (change)="onFilePick($event)" />
+    </div>
+    <div *ngIf="error" class="alert alert-danger mt-3">{{ error }}</div>
+  </div>
+
+  <!-- ============ WORKSPACE ============ -->
+  <div *ngIf="sourceDoc" class="workspace">
+    <div class="toolbar">
+      <button class="btn btn-sm btn-light" routerLink="/" title="Indietro"><i class="bi bi-arrow-left"></i></button>
+      <span class="title">Censura Massiva</span>
+      <div class="divider"></div>
+      <div class="seg">
+        <button [class.active]="view==='source'" (click)="setView('source')">
+          <i class="bi bi-pencil-square me-1"></i>Modello
+        </button>
+        <button [class.active]="view==='result'" [disabled]="!resultDoc" (click)="setView('result')">
+          <i class="bi bi-eye me-1"></i>Risultato
+        </button>
+      </div>
+      <span class="hint" *ngIf="view==='source'">
+        {{ mode==='keep' ? 'Disegna le zone da LASCIARE VISIBILI.' : 'Disegna le zone da OSCURARE.' }}
+      </span>
+      <span class="hint" *ngIf="view==='result'">Anteprima dell'ultimo file esportato.</span>
+
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-light" (click)="goTo(currentPage-1)" [disabled]="currentPage<=1"><i class="bi bi-chevron-left"></i></button>
+        <span class="small text-light">{{ currentPage }} / {{ numPages }}</span>
+        <button class="btn btn-sm btn-light" (click)="goTo(currentPage+1)" [disabled]="currentPage>=numPages"><i class="bi bi-chevron-right"></i></button>
+        <div class="divider"></div>
+        <button class="btn btn-sm btn-light" (click)="setZoom(-0.15)" title="Riduci"><i class="bi bi-zoom-out"></i></button>
+        <span class="small text-light">{{ (scale*100) | number:'1.0-0' }}%</span>
+        <button class="btn btn-sm btn-light" (click)="setZoom(0.15)" title="Ingrandisci"><i class="bi bi-zoom-in"></i></button>
+        <div class="divider"></div>
+        <button class="btn btn-sm btn-outline-light" (click)="closeDoc()" title="Chiudi documento"><i class="bi bi-x-lg"></i></button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <!-- Thumbnails: blocks and draft zones are overlaid on every page -->
+      <div class="rail">
+        <div class="rail-head">Pagine</div>
+        <div class="thumb" *ngFor="let p of pageList" [class.active]="p===currentPage"
+          [class.target]="view==='source' && pageScope==='custom' && isTarget(p)" (click)="goTo(p)">
+          <div class="thumb-img">
+            <img *ngIf="thumbs[view][p]" [src]="thumbs[view][p]" />
+            <div *ngIf="!thumbs[view][p]" class="thumb-load"><span class="spinner-border spinner-border-sm"></span></div>
+            <svg *ngIf="view==='source' && thumbs[view][p]" class="thumb-zones" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <!-- committed blocks -->
+              <ng-container *ngFor="let b of blocksOn(p)">
+                <ng-container *ngIf="b.mode==='keep'">
+                  <defs>
+                    <mask [attr.id]="'tb-'+b.id+'-'+p">
+                      <rect x="0" y="0" width="100" height="100" fill="white"></rect>
+                      <rect *ngFor="let z of b.zones" [attr.x]="z.x0*100" [attr.y]="z.y0*100"
+                        [attr.width]="(z.x1-z.x0)*100" [attr.height]="(z.y1-z.y0)*100" fill="black"></rect>
+                    </mask>
+                  </defs>
+                  <rect x="0" y="0" width="100" height="100" class="blk" [attr.mask]="'url(#tb-'+b.id+'-'+p+')'"></rect>
+                </ng-container>
+                <ng-container *ngIf="b.mode==='hide'">
+                  <rect *ngFor="let z of b.zones" [attr.x]="z.x0*100" [attr.y]="z.y0*100"
+                    [attr.width]="(z.x1-z.x0)*100" [attr.height]="(z.y1-z.y0)*100" class="blk"></rect>
+                </ng-container>
+              </ng-container>
+              <!-- draft zones, only on the pages they will be added to -->
+              <ng-container *ngIf="zones.length && isTarget(p)">
+                <rect *ngFor="let z of zones" [attr.x]="z.x0*100" [attr.y]="z.y0*100"
+                  [attr.width]="(z.x1-z.x0)*100" [attr.height]="(z.y1-z.y0)*100"
+                  [class.draft-keep]="mode==='keep'" [class.draft-hide]="mode==='hide'"></rect>
+              </ng-container>
+            </svg>
+            <button *ngIf="view==='source'" class="thumb-check" [class.on]="pageScope==='custom' && isTarget(p)"
+              (click)="togglePage(p,$event)" title="Seleziona/deseleziona pagina">
+              <i class="bi" [ngClass]="pageScope==='custom' && isTarget(p) ? 'bi-check-square-fill' : 'bi-square'"></i>
+            </button>
+          </div>
+          <div class="thumb-no">
+            {{ p }}
+            <span *ngIf="view==='source' && blocksOn(p).length" class="blk-count" title="Blocchi applicati">{{ blocksOn(p).length }}</span>
+            <i *ngIf="view==='result' && isFlagged(p)" class="bi bi-exclamation-triangle-fill text-warning"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canvas -->
+      <div class="canvas-area">
+        <div class="page-shell" [style.width.px]="pageW" [style.height.px]="pageH">
+          <canvas #canvas class="pdf-canvas"></canvas>
+          <div #overlay class="overlay" [class.drawable]="view==='source'"
+            (pointerdown)="onPointerDown($event)" (pointermove)="onPointerMove($event)"
+            (pointerup)="onPointerUp()" (pointercancel)="onPointerUp()">
+
+            <ng-container *ngIf="view==='source'">
+              <svg class="mask-layer" [attr.width]="pageW" [attr.height]="pageH">
+                <!-- committed blocks on this page (read only) -->
+                <ng-container *ngFor="let b of blocksOn(currentPage)">
+                  <ng-container *ngIf="b.mode==='keep'">
+                    <defs>
+                      <mask [attr.id]="'mb-'+b.id">
+                        <rect x="0" y="0" [attr.width]="pageW" [attr.height]="pageH" fill="white"></rect>
+                        <rect *ngFor="let z of b.zones" [attr.x]="z.x0*pageW" [attr.y]="z.y0*pageH"
+                          [attr.width]="(z.x1-z.x0)*pageW" [attr.height]="(z.y1-z.y0)*pageH" fill="black"></rect>
+                      </mask>
+                    </defs>
+                    <rect x="0" y="0" [attr.width]="pageW" [attr.height]="pageH" class="blk" [attr.mask]="'url(#mb-'+b.id+')'"></rect>
+                  </ng-container>
+                  <ng-container *ngIf="b.mode==='hide'">
+                    <rect *ngFor="let z of b.zones" [attr.x]="z.x0*pageW" [attr.y]="z.y0*pageH"
+                      [attr.width]="(z.x1-z.x0)*pageW" [attr.height]="(z.y1-z.y0)*pageH" class="blk"></rect>
+                  </ng-container>
+                </ng-container>
+                <!-- draft mask (keep mode) -->
+                <ng-container *ngIf="mode==='keep' && zones.length">
+                  <defs>
+                    <mask id="draft-mask">
+                      <rect x="0" y="0" [attr.width]="pageW" [attr.height]="pageH" fill="white"></rect>
+                      <rect *ngFor="let z of zones" [attr.x]="z.x0*pageW" [attr.y]="z.y0*pageH"
+                        [attr.width]="(z.x1-z.x0)*pageW" [attr.height]="(z.y1-z.y0)*pageH" fill="black"></rect>
+                    </mask>
+                  </defs>
+                  <rect x="0" y="0" [attr.width]="pageW" [attr.height]="pageH" class="mask" mask="url(#draft-mask)"></rect>
+                </ng-container>
+              </svg>
+
+              <div *ngFor="let z of zones; let i = index" class="zone" [attr.data-zone]="z.id"
+                [class.keep]="mode==='keep'" [class.hide]="mode==='hide'" [class.selected]="z.id===selectedId"
+                [style.left]="pct(z.x0)" [style.top]="pct(z.y0)"
+                [style.width]="pct(z.x1-z.x0)" [style.height]="pct(z.y1-z.y0)">
+                <span class="zone-label">{{ i + 1 }}</span>
+                <button class="zone-del" (pointerdown)="removeZone(z,$event)" title="Elimina zona"><i class="bi bi-x"></i></button>
+                <span class="zone-handle"></span>
+              </div>
+
+              <div *ngIf="preview" class="preview-rect"
+                [style.left]="pct(preview.x)" [style.top]="pct(preview.y)"
+                [style.width]="pct(preview.w)" [style.height]="pct(preview.h)"></div>
+            </ng-container>
+          </div>
+          <div *ngIf="view==='source' && zones.length && !isTarget(currentPage)" class="page-note">
+            Questa pagina non è tra quelle selezionate: le zone in disegno non verranno aggiunte qui.
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings panel -->
+      <div class="panel">
+        <!-- ===== 1. Draft ===== -->
+        <div class="step"><span>1</span>Disegna un blocco</div>
+        <section>
+          <div class="mode-card" [class.active]="mode==='keep'" (click)="mode='keep'">
+            <i class="bi bi-bounding-box-circles"></i>
+            <div>
+              <strong>Mostra solo le zone</strong> <span class="badge text-bg-success">consigliata</span>
+              <div class="small text-muted">Tutto ciò che è fuori dalle zone viene eliminato.</div>
+            </div>
+          </div>
+          <div class="mode-card" [class.active]="mode==='hide'" (click)="mode='hide'">
+            <i class="bi bi-square-fill"></i>
+            <div>
+              <strong>Nascondi le zone</strong>
+              <div class="small text-muted">Vengono eliminate solo le zone disegnate.</div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="d-flex justify-content-between align-items-center">
+            <h6 class="mb-0">Zone in disegno ({{ zones.length }})</h6>
+            <button class="btn btn-link btn-sm p-0" *ngIf="zones.length" (click)="clearZones()">Scarta</button>
+          </div>
+          <p class="small text-muted mb-0 mt-1" *ngIf="!zones.length">
+            Trascina sulla pagina per disegnare una zona. Puoi spostarla e ridimensionarla dall'angolo in basso a destra.
+          </p>
+          <p class="small text-muted mb-0 mt-1" *ngIf="zones.length && mode==='keep'">
+            Lascia un po' di margine: i caratteri tagliati dal bordo di una zona vengono rimossi.
+          </p>
+        </section>
+
+        <section>
+          <h6>Applica a</h6>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" id="scopeAll" value="all" [(ngModel)]="pageScope" />
+            <label class="form-check-label" for="scopeAll">Tutte le pagine ({{ numPages }})</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" id="scopeCustom" value="custom" [(ngModel)]="pageScope" />
+            <label class="form-check-label" for="scopeCustom">Solo le pagine selezionate</label>
+          </div>
+          <ng-container *ngIf="pageScope==='custom'">
+            <div class="input-group input-group-sm mt-1">
+              <input class="form-control" [(ngModel)]="pagesExpr" placeholder="es. 1-3,7" />
+              <button class="btn btn-outline-secondary" (click)="selectCurrentPage()" title="Solo la pagina corrente">Pag. {{ currentPage }}</button>
+            </div>
+            <div class="small text-muted mt-1">
+              {{ targetCount }} pagine selezionate. Puoi anche spuntarle dalle miniature.
+            </div>
+          </ng-container>
+        </section>
+
+        <button class="btn btn-primary w-100 rounded-pill mb-3" [disabled]="!zones.length || !targetCount" (click)="addBlock()">
+          <i class="bi bi-plus-lg me-1"></i>
+          {{ pageScope==='all' ? 'Aggiungi a tutte le pagine' : 'Aggiungi alle ' + targetCount + ' pagine selezionate' }}
+        </button>
+        <div *ngIf="notice" class="alert alert-info py-2 small d-flex justify-content-between align-items-start">
+          <span>{{ notice }}</span>
+          <button class="btn-close btn-close-sm ms-2" (click)="notice=null"></button>
+        </div>
+
+        <!-- ===== 2. Blocks ===== -->
+        <div class="step"><span>2</span>Blocchi aggiunti ({{ blocks.length }})</div>
+        <section>
+          <p class="small text-muted mb-0" *ngIf="!blocks.length">
+            Nessun blocco ancora. Disegna delle zone e aggiungile alle pagine.
+          </p>
+          <div *ngFor="let b of blocks; let i = index" class="block-item">
+            <div class="block-badge" [class.hide]="b.mode==='hide'">B{{ i + 1 }}</div>
+            <div class="flex-grow-1 small">
+              <div class="fw-semibold">{{ b.mode==='keep' ? 'Mostra solo' : 'Nascondi' }} · {{ b.zones.length }} zone</div>
+              <div class="text-muted">{{ blockPagesLabel(b) }}</div>
+            </div>
+            <button class="btn btn-sm btn-light" (click)="editBlock(b)" title="Modifica"><i class="bi bi-pencil"></i></button>
+            <button class="btn btn-sm btn-light text-danger" (click)="removeBlock(b)" title="Elimina"><i class="bi bi-trash"></i></button>
+          </div>
+          <p class="small text-muted mb-0 mt-1" *ngIf="blocks.length > 1">
+            Se più blocchi riguardano la stessa pagina, le loro censure si sommano.
+          </p>
+        </section>
+
+        <section>
+          <h6>Modelli salvati</h6>
+          <div class="input-group input-group-sm mb-2">
+            <input class="form-control" [(ngModel)]="templateName" placeholder="Nome modello (es. Busta paga)" />
+            <button class="btn btn-outline-primary" [disabled]="!templateName.trim() || !blocks.length" (click)="saveTemplate()">Salva</button>
+          </div>
+          <div class="input-group input-group-sm" *ngIf="templates.length">
+            <select class="form-select" [(ngModel)]="selectedTemplate">
+              <option value="">Scegli un modello…</option>
+              <option *ngFor="let t of templates" [value]="t.name">{{ t.name }}</option>
+            </select>
+            <button class="btn btn-outline-primary" [disabled]="!selectedTemplate" (click)="loadTemplate()">Carica</button>
+            <button class="btn btn-outline-danger" [disabled]="!selectedTemplate" (click)="deleteTemplate()" title="Elimina"><i class="bi bi-trash"></i></button>
+          </div>
+          <div class="d-flex gap-2 mt-2">
+            <button class="btn btn-sm btn-light" [disabled]="!blocks.length" (click)="exportTemplate()"><i class="bi bi-download me-1"></i>Esporta modello</button>
+            <label class="btn btn-sm btn-light mb-0"><i class="bi bi-upload me-1"></i>Importa
+              <input type="file" accept=".json,application/json" hidden (change)="importTemplate($event)" />
+            </label>
+          </div>
+        </section>
+
+        <!-- ===== 3. Export ===== -->
+        <div class="step"><span>3</span>Esporta</div>
+        <section>
+          <h6>Colore di riempimento</h6>
+          <div class="btn-group btn-group-sm w-100">
+            <button class="btn" [class.btn-dark]="fill==='black'" [class.btn-outline-dark]="fill!=='black'" (click)="fill='black'">Nero</button>
+            <button class="btn" [class.btn-dark]="fill==='white'" [class.btn-outline-dark]="fill!=='white'" (click)="fill='white'">Bianco</button>
+          </div>
+          <div class="small text-muted mt-1">In entrambi i casi il contenuto viene eliminato, non solo coperto.</div>
+        </section>
+
+        <section>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="verify" [(ngModel)]="verify" />
+            <label class="form-check-label fw-semibold" for="verify">Verifica automatica</label>
+          </div>
+          <div *ngIf="verify" class="mt-2">
+            <label class="small text-muted">Segnala numeri decimali superiori a</label>
+            <input type="number" class="form-control form-control-sm" [(ngModel)]="maxPlain" min="0" />
+            <div class="small text-muted">Lascia passare le ore (es. 168,00). Gli importi con separatore delle migliaia (1.234,56) sono sempre segnalati.</div>
+            <label class="small text-muted mt-2">Parole da segnalare (separate da virgola)</label>
+            <input class="form-control form-control-sm" [(ngModel)]="keywords" />
+          </div>
+        </section>
+
+        <div *ngIf="error" class="alert alert-danger py-2 small">{{ error }}</div>
+        <div *ngIf="zones.length && blocks.length" class="alert alert-warning py-2 small">
+          Hai {{ zones.length }} zone in disegno non ancora aggiunte: aggiungile o scartale prima di esportare.
+        </div>
+
+        <button class="btn btn-danger w-100 rounded-pill apply" [disabled]="!blocks.length || zones.length > 0" (click)="exportPdf()">
+          <i class="bi bi-file-earmark-lock me-1"></i>Esporta PDF censurato
+          <span *ngIf="blocks.length">({{ coveredPages }} pagine)</span>
+        </button>
+
+        <!-- Result -->
+        <section *ngIf="result" class="result">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="bi bi-check-circle-fill text-success fs-5"></i>
+            <strong>{{ result.pages }} pagine censurate</strong>
+          </div>
+          <div *ngIf="resultStale" class="alert alert-warning py-2 small mb-2">
+            Hai modificato i blocchi dopo l'esportazione: esporta di nuovo per includere le modifiche.
+          </div>
+          <div class="d-flex gap-2 mb-2">
+            <button class="btn btn-sm btn-success flex-grow-1" (click)="download()"><i class="bi bi-download me-1"></i>Scarica</button>
+            <button class="btn btn-sm btn-outline-secondary" (click)="openInEditor()" title="Ritocca nell'editor"><i class="bi bi-pencil-square"></i></button>
+          </div>
+          <app-continue-menu class="d-block mb-2" [path]="result.path" [name]="result.name"
+            btnClass="btn btn-sm btn-outline-primary w-100" align="end"></app-continue-menu>
+
+          <ng-container *ngIf="result.report as rep">
+            <div *ngIf="!rep.flagged.length" class="alert alert-success py-2 small mb-0">
+              <i class="bi bi-shield-check me-1"></i>Verifica superata su {{ rep.checked }} pagine: nessun importo trovato.
+            </div>
+            <div *ngIf="rep.flagged.length" class="alert alert-warning py-2 small mb-2">
+              <i class="bi bi-exclamation-triangle-fill me-1"></i>
+              {{ rep.flagged.length }} pagine su {{ rep.checked }} da controllare.
+              Correggi i blocchi nel <em>Modello</em> ed esporta di nuovo.
+            </div>
+            <div class="flag-list">
+              <div *ngFor="let f of rep.flagged" class="flag">
+                <div class="d-flex justify-content-between align-items-center">
+                  <strong>Pagina {{ f.page }}</strong>
+                  <span>
+                    <button class="btn btn-link btn-sm p-0 me-2" (click)="showFlagged(f.page,'result')">risultato</button>
+                    <button class="btn btn-link btn-sm p-0" (click)="showFlagged(f.page,'source')">modello</button>
+                  </span>
+                </div>
+                <div class="small">
+                  <span *ngFor="let it of f.issues" class="issue">{{ issueLabel(it.type) }}: {{ it.detail }}</span>
+                </div>
+              </div>
+            </div>
+          </ng-container>
+          <div *ngIf="!result.report" class="small text-muted">Verifica automatica disattivata: controlla l'anteprima.</div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ BUSY ============ -->
+  <div *ngIf="busy" class="busy-overlay">
+    <div class="spinner-border text-light"></div>
+    <div class="mt-3 text-light">{{ busyText }}</div>
+  </div>
+</div>

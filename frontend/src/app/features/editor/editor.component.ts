@@ -7,6 +7,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { pdfjsLib, PdfDocument } from '../../core/pdfjs';
 import { ApiService } from '../../core/api.service';
 import { LibraryService } from '../../core/library.service';
+import { HandoffService } from '../../core/handoff.service';
+import { ContinueMenuComponent } from '../../shared/continue-menu/continue-menu.component';
 
 type Tool = 'select' | 'text' | 'highlight' | 'draw' | 'redact' | 'sign' | 'crop';
 
@@ -27,7 +29,7 @@ interface Annotation {
 @Component({
   selector: 'app-editor',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ContinueMenuComponent],
   templateUrl: './editor.component.html',
   styleUrl: './editor.component.css',
 })
@@ -41,6 +43,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   pdfDoc: PdfDocument | null = null;
   pageOrder: number[] = [];           // original page numbers in display order
   thumbs: Record<number, string> = {}; // original page -> dataURL
+  rotations: Record<number, number> = {}; // original page -> extra rotation (90/180/270)
   currentIndex = 0;
   scale = 1.3;
 
@@ -76,7 +79,9 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   pageH = 0;
   busy = false;
   busyText = 'Caricamento...';
-  toast: { type: 'ok' | 'err'; msg: string; path?: string } | null = null;
+  toast: { type: 'ok' | 'err'; msg: string; path?: string; name?: string } | null = null;
+  /** `src` or `h:<handoff>` of the document opened from the URL, to load it once. */
+  private loadedSrc: string | null = null;
   isDragOver = false;
   private needsRender = false;
 
@@ -85,6 +90,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
     private router: Router,
     private api: ApiService,
     private library: LibraryService,
+    private handoff: HandoffService,
     private cdr: ChangeDetectorRef,
   ) {}
 
@@ -94,7 +100,17 @@ export class EditorComponent implements OnInit, AfterViewChecked {
       this.applyPreset();
       const src = q.get('src');
       const name = q.get('name');
-      if (src && !this.pdfDoc) this.loadFromServer(src, name || 'documento.pdf');
+      // Load when arriving with a new `src` (also when the editor is already
+      // open on another document, e.g. chaining editor -> editor).
+      if (src && src !== this.loadedSrc) this.loadFromServer(src, name || 'documento.pdf');
+      // `?handoff=`: a document passed in memory from another page.
+      const h = q.get('handoff');
+      if (h && !src && `h:${h}` !== this.loadedSrc) {
+        this.loadedSrc = `h:${h}`;
+        const file = this.handoff.get(h);
+        if (file) this.loadFile(file);
+        else this.toast = { type: 'err', msg: 'Il documento non è più disponibile: riaprilo dalla libreria.' };
+      }
     });
   }
 
@@ -135,6 +151,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   }
 
   private async loadFromServer(path: string, name: string): Promise<void> {
+    this.loadedSrc = path;
     this.busy = true; this.busyText = 'Apertura documento...';
     try {
       const blob = await this.api.fetchFile(path).toPromise();
@@ -156,6 +173,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
       this.pdfDoc = doc;
       this.pageOrder = Array.from({ length: doc.numPages }, (_, i) => i + 1);
       this.thumbs = {};
+      this.rotations = {};
       this.annotations = [];
       this.cropRect = null;
       this.currentIndex = 0;
@@ -176,7 +194,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   async renderCurrent(): Promise<void> {
     if (!this.pdfDoc || !this.canvasRef) return;
     const page = await this.pdfDoc.getPage(this.currentPage);
-    const viewport = page.getViewport({ scale: this.scale });
+    const viewport = page.getViewport({ scale: this.scale, rotation: this.viewRotation(page) });
     const canvas = this.canvasRef.nativeElement;
     const ctx = canvas.getContext('2d')!;
     canvas.width = viewport.width;
@@ -191,14 +209,24 @@ export class EditorComponent implements OnInit, AfterViewChecked {
     if (!this.pdfDoc) return;
     for (const p of [...this.pageOrder]) {
       if (this.thumbs[p]) continue;
-      const page = await this.pdfDoc.getPage(p);
-      const vp = page.getViewport({ scale: 0.22 });
-      const c = document.createElement('canvas');
-      c.width = vp.width; c.height = vp.height;
-      await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise;
-      this.thumbs[p] = c.toDataURL();
-      this.cdr.detectChanges();
+      await this.renderThumb(p);
     }
+  }
+
+  private async renderThumb(p: number): Promise<void> {
+    if (!this.pdfDoc) return;
+    const page = await this.pdfDoc.getPage(p);
+    const vp = page.getViewport({ scale: 0.22, rotation: this.viewRotation(page) });
+    const c = document.createElement('canvas');
+    c.width = vp.width; c.height = vp.height;
+    await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise;
+    this.thumbs[p] = c.toDataURL();
+    this.cdr.detectChanges();
+  }
+
+  /** Intrinsic page rotation plus the extra rotation applied in the editor. */
+  private viewRotation(page: { rotate: number; pageNumber: number }): number {
+    return (page.rotate + (this.rotations[page.pageNumber] || 0)) % 360;
   }
 
   goTo(i: number): void {
@@ -214,11 +242,21 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   }
 
   // ---- page operations -------------------------------------------------- //
+  rotatePage(dir: number): void {
+    const p = this.currentPage;
+    const angle = (((this.rotations[p] || 0) + dir * 90) % 360 + 360) % 360;
+    if (angle) this.rotations[p] = angle;
+    else delete this.rotations[p];
+    this.renderCurrent();
+    this.renderThumb(p);
+  }
+
   deletePage(i: number): void {
     if (this.pageOrder.length <= 1) return;
     const removed = this.pageOrder[i];
     this.pageOrder.splice(i, 1);
     this.annotations = this.annotations.filter((a) => a.page !== removed);
+    delete this.rotations[removed];
     if (this.currentIndex >= this.pageOrder.length) this.currentIndex = this.pageOrder.length - 1;
     this.needsRender = true;
     this.renderCurrent();
@@ -413,7 +451,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
   // ---- save / apply ----------------------------------------------------- //
   hasEdits(): boolean {
     return this.annotations.length > 0 || this.pageOrder.length !== (this.pdfDoc?.numPages || 0)
-      || !this.isOriginalOrder();
+      || !this.isOriginalOrder() || Object.keys(this.rotations).length > 0;
   }
   private isOriginalOrder(): boolean {
     return this.pageOrder.every((p, i) => p === i + 1);
@@ -423,6 +461,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
     if (!this.sourceFile) return;
     const ops: any = {
       texts: [], highlights: [], redactions: [], drawings: [], images: [],
+      rotations: Object.entries(this.rotations).map(([page, angle]) => ({ page: +page, angle })),
       order: this.pageOrder,
     };
     for (const a of this.annotations) {
@@ -443,7 +482,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
       next: (res) => {
         this.busy = false;
         this.library.notifyChange();
-        this.toast = { type: 'ok', msg: 'Modifiche salvate con successo.', path: res.output_path };
+        this.toast = { type: 'ok', msg: 'Modifiche salvate con successo.', path: res.output_path, name: res.filename };
       },
       error: (err) => {
         this.busy = false;
@@ -461,7 +500,7 @@ export class EditorComponent implements OnInit, AfterViewChecked {
         this.busy = false;
         this.cropRect = null;
         this.library.notifyChange();
-        this.toast = { type: 'ok', msg: 'PDF ritagliato con successo.', path: res.output_path };
+        this.toast = { type: 'ok', msg: 'PDF ritagliato con successo.', path: res.output_path, name: res.filename };
       },
       error: (err) => {
         this.busy = false;
@@ -474,10 +513,32 @@ export class EditorComponent implements OnInit, AfterViewChecked {
     if (this.toast?.path) window.open(this.api.downloadFileUrl(this.toast.path), '_blank');
   }
 
+  /** Re-open the file just saved in this editor, to keep working on it. */
+  continueHere(): void {
+    const t = this.toast;
+    if (!t?.path) return;
+    this.toast = null;
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { src: t.path, name: t.name || 'documento.pdf', handoff: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
   closeDoc(): void {
+    this.loadedSrc = null;
+    const q = this.route.snapshot.queryParamMap;
+    if (q.has('src') || q.has('handoff')) {
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { src: null, name: null, handoff: null },
+        queryParamsHandling: 'merge',
+      });
+    }
     this.pdfDoc = null;
     this.sourceFile = null;
     this.annotations = [];
+    this.rotations = {};
     this.toast = null;
   }
 

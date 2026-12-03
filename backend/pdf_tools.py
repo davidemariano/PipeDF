@@ -13,6 +13,7 @@ raises a clear, user-facing error.
 """
 
 import io
+import re
 import os
 import base64
 import shutil
@@ -337,6 +338,181 @@ def redact_pdf(input_path: str, output_path: str, rects: list[dict]):
     pages = len(doc)
     doc.close()
     return {"pages": pages}
+
+
+# --------------------------------------------------------------------------- #
+# Bulk redaction: one template of zones applied to many pages
+# --------------------------------------------------------------------------- #
+def _complement_rects(page_rect: "fitz.Rect", keep: list["fitz.Rect"]) -> list["fitz.Rect"]:
+    """Return rectangles covering ``page_rect`` minus the union of ``keep``.
+
+    Grid decomposition on every kept-zone edge: each grid cell is either fully
+    inside a kept zone or fully outside all of them.  Outside cells are merged
+    horizontally per row to keep the number of redaction annotations small.
+    """
+    xs = sorted({page_rect.x0, page_rect.x1, *[v for r in keep for v in (r.x0, r.x1)]})
+    ys = sorted({page_rect.y0, page_rect.y1, *[v for r in keep for v in (r.y0, r.y1)]})
+    out: list[fitz.Rect] = []
+    for j in range(len(ys) - 1):
+        y0, y1 = ys[j], ys[j + 1]
+        if y1 - y0 <= 0:
+            continue
+        run_start = None
+        for i in range(len(xs) - 1):
+            x0, x1 = xs[i], xs[i + 1]
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            inside = any(r.x0 <= cx <= r.x1 and r.y0 <= cy <= r.y1 for r in keep)
+            if not inside and run_start is None:
+                run_start = x0
+            if inside and run_start is not None:
+                out.append(fitz.Rect(run_start, y0, x0, y1))
+                run_start = None
+        if run_start is not None:
+            out.append(fitz.Rect(run_start, y0, xs[-1], y1))
+    return out
+
+
+_AMOUNT_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{2,5}(?![\d])")
+_DECIMAL = re.compile(r"(?<![\d.,])\d+,\d{2,5}(?![\d])")
+_CURRENCY = re.compile(r"(€|\bEUR\b|\bEuro\b)", re.IGNORECASE)
+_IBAN = re.compile(r"\bIT\s?\d{2}\s?[A-Z]\s?(?:[0-9A-Z]\s?){22}", re.IGNORECASE)
+
+
+def _verify_page(page: "fitz.Page", max_plain: float, keywords: list[str]) -> list[dict]:
+    """Look for anything that still looks like money on a redacted page."""
+    issues: list[dict] = []
+    text = page.get_text()
+    if not text.strip():
+        if page.get_images():
+            issues.append({"type": "scansione",
+                           "detail": "Pagina senza testo (immagine): controllala visivamente."})
+        return issues
+    for m in _AMOUNT_THOUSANDS.finditer(text):
+        issues.append({"type": "importo", "detail": m.group(0)})
+    for m in _DECIMAL.finditer(text):
+        try:
+            value = float(m.group(0).replace(",", "."))
+        except ValueError:
+            continue
+        if value > max_plain:
+            issues.append({"type": "importo", "detail": m.group(0)})
+    for m in _CURRENCY.finditer(text):
+        issues.append({"type": "valuta", "detail": m.group(0)})
+    for m in _IBAN.finditer(text):
+        issues.append({"type": "iban", "detail": m.group(0)[:6] + "…"})
+    low = text.lower()
+    for kw in keywords:
+        if kw and kw.lower() in low:
+            issues.append({"type": "parola", "detail": kw})
+    # de-duplicate while keeping order
+    seen, unique = set(), []
+    for it in issues:
+        key = (it["type"], it["detail"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(it)
+    return unique
+
+
+def bulk_redact_pdf(
+    input_path: str,
+    output_path: str,
+    passes: list[dict],
+    fill: str = "black",
+    verify: bool = True,
+    max_plain: float = 300.0,
+    keywords: list[str] | None = None,
+):
+    """Apply one or more "blocks" of zones, each to its own set of pages.
+
+    Each pass: ``{"zones": [...], "mode": "keep"|"hide", "pages": "1-3,5"}``
+    (empty ``pages`` = every page).  Zones are fractions (0..1) of the *visible*
+    page, as drawn on screen: ``{"x0","y0","x1","y1"}``.  ``hide`` blacks out
+    the zones, ``keep`` blacks out everything except them.  When several passes
+    hit the same page their effects add up (the union of what each removes).
+    The removal is real: text, images and vector graphics are deleted.
+    """
+    if not passes:
+        raise ToolError("Aggiungi almeno un blocco di zone.")
+    color = (1, 1, 1) if fill == "white" else (0, 0, 0)
+
+    doc = fitz.open(input_path)
+    if doc.needs_pass:
+        doc.close()
+        raise ToolError("Il PDF è protetto da password: sbloccalo prima.")
+
+    def clamp(v) -> float:
+        return min(1.0, max(0.0, float(v)))
+
+    # page number -> list of (mode, normalised zones)
+    per_page: dict[int, list[tuple[str, list[tuple[float, float, float, float]]]]] = {}
+    for i, ps in enumerate(passes, start=1):
+        mode = ps.get("mode", "keep")
+        if mode not in ("hide", "keep"):
+            doc.close()
+            raise ToolError(f"Blocco {i}: modalità non valida.")
+        norm = []
+        for z in ps.get("zones") or []:
+            x0, x1 = sorted((clamp(z["x0"]), clamp(z["x1"])))
+            y0, y1 = sorted((clamp(z["y0"]), clamp(z["y1"])))
+            if x1 - x0 > 0 and y1 - y0 > 0:
+                norm.append((x0, y0, x1, y1))
+        if not norm:
+            doc.close()
+            raise ToolError(f"Blocco {i}: nessuna zona valida.")
+        try:
+            pages = _parse_page_ranges(str(ps.get("pages") or ""), len(doc))
+        except ValueError:
+            doc.close()
+            raise ToolError(f"Blocco {i}: intervallo di pagine non valido.")
+        if not pages:
+            doc.close()
+            raise ToolError(f"Blocco {i}: nessuna pagina valida.")
+        for pno in pages:
+            per_page.setdefault(pno, []).append((mode, norm))
+
+    # Turn annotations / form fields into page content, so they are redacted too.
+    try:
+        doc.bake()
+    except Exception:  # noqa: BLE001
+        pass
+
+    for pno, items in per_page.items():
+        page = doc[pno - 1]
+        vis = page.rect  # visible (rotated) page size
+        derot = page.derotation_matrix
+        for mode, norm in items:
+            rects = [fitz.Rect(vis.x0 + x0 * vis.width, vis.y0 + y0 * vis.height,
+                               vis.x0 + x1 * vis.width, vis.y0 + y1 * vis.height)
+                     for x0, y0, x1, y1 in norm]
+            if mode == "keep":
+                rects = _complement_rects(vis, rects)
+            for r in rects:
+                ur = (r * derot).normalize()
+                if not ur.is_empty:
+                    page.add_redact_annot(ur, fill=color)
+        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS)
+
+    # Strip metadata, attachments, scripts, thumbnails that could leak data.
+    doc.scrub(hidden_text=False, redactions=False, remove_links=False)
+    doc.save(output_path, garbage=4, deflate=True)
+    total = len(doc)
+    doc.close()
+
+    targets = sorted(per_page)
+    report = None
+    if verify:
+        check = fitz.open(output_path)
+        kws = [k.strip() for k in (keywords or []) if k.strip()]
+        flagged = []
+        for pno in targets:
+            issues = _verify_page(check[pno - 1], max_plain, kws)
+            if issues:
+                flagged.append({"page": pno, "issues": issues[:12]})
+        check.close()
+        report = {"checked": len(targets), "flagged": flagged}
+
+    return {"pages": total, "redacted_pages": len(targets), "report": report}
 
 
 def sign_pdf(
@@ -670,6 +846,7 @@ def annotate_pdf(input_path: str, output_path: str, ops: dict):
       drawings:   [{page,points:[[x,y]...],color:[r,g,b],width}]
       images:     [{page,x,y,w,h,data:"<dataURL|base64 png>"}]
       redactions: [{page,x0,y0,x1,y1}]
+      rotations:  [{page,angle}] extra clockwise rotation in degrees (90/180/270)
       order:      [1,2,...] final sequence of original page numbers (reorder/delete)
     """
     doc = fitz.open(input_path)
@@ -677,6 +854,13 @@ def annotate_pdf(input_path: str, output_path: str, ops: dict):
 
     def valid(p):
         return 1 <= int(p) <= n
+
+    # Rotations first: annotation coordinates refer to the rotated view.
+    for r in ops.get("rotations", []):
+        if not valid(r.get("page", 0)):
+            continue
+        page = doc[int(r["page"]) - 1]
+        page.set_rotation((page.rotation + int(r.get("angle", 0))) % 360)
 
     for t in ops.get("texts", []):
         if not valid(t.get("page", 0)):

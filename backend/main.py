@@ -9,6 +9,7 @@ from fastapi import FastAPI, UploadFile, File, Depends, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from . import models, database, pdf_tools
@@ -165,12 +166,23 @@ async def process_merge(files: list[UploadFile] = File(...), db: Session = Depen
 
 
 @app.post("/api/process/split")
-async def process_split(file: UploadFile = File(...), start_page: int = Form(...),
-                        end_page: int = Form(...), db: Session = Depends(database.get_db)):
+async def process_split(file: UploadFile = File(...), ranges_str: str = Form(...),
+                        db: Session = Depends(database.get_db)):
     input_path = save_upload(file)
-    name, out = output_path_for(file.filename, "Dividi")
-    res = execute(pdf_tools.split_pdf, input_path, out, start_page, end_page)
-    return record(db, name, input_path, out, "Dividi", {"pages": res.get("pages", 0)})
+    range_list = json.loads(ranges_str)
+    if not range_list:
+        raise HTTPException(status_code=400, detail="Specifica almeno un intervallo di pagine.")
+    results = []
+    for i, (start_page, end_page) in enumerate(range_list, start=1):
+        suffix = f"Dividi_p{i:02d}_{start_page}-{end_page}"
+        name, out = output_path_for(file.filename, suffix, ext=".pdf")
+        res = execute(pdf_tools.split_pdf, input_path, out, start_page, end_page)
+        results.append(record(db, name, input_path, out, "Dividi", {"pages": res.get("pages", 0)}))
+    # Each record()'s commit() expires previously-returned instances in this
+    # session; refresh them all before serializing the response.
+    for r in results:
+        db.refresh(r)
+    return results
 
 
 @app.post("/api/process/remove_pages")
@@ -258,6 +270,32 @@ async def process_redact(file: UploadFile = File(...), rects_str: str = Form(...
     rects = json.loads(rects_str)
     res = execute(pdf_tools.redact_pdf, input_path, out, rects)
     return record(db, name, input_path, out, "Censura", {"pages": res.get("pages", 0)})
+
+
+@app.post("/api/process/bulk_redact")
+async def process_bulk_redact(file: UploadFile = File(...), passes_str: str = Form(...),
+                              fill: str = Form("black"), verify: bool = Form(True),
+                              max_plain: float = Form(300.0), keywords: str = Form(""),
+                              db: Session = Depends(database.get_db)):
+    try:
+        passes = json.loads(passes_str)
+        if not isinstance(passes, list):
+            raise ValueError
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Blocchi di zone non validi.")
+    input_path = save_upload(file)
+    name, out = output_path_for(file.filename, "CensuraMassiva")
+    res = execute(pdf_tools.bulk_redact_pdf, input_path, out, passes, fill,
+                  verify, max_plain, keywords.split(","))
+    report = res.get("report")
+    # Only counts are persisted: the detailed report may quote leftover values.
+    meta = {"pages": res.get("pages", 0), "redacted_pages": res.get("redacted_pages", 0),
+            "blocks": len(passes),
+            "flagged_pages": len(report["flagged"]) if report else None}
+    db_file = record(db, name, input_path, out, "Censura massiva", meta)
+    payload = jsonable_encoder(db_file)
+    payload["report"] = report
+    return payload
 
 
 @app.post("/api/process/sign")

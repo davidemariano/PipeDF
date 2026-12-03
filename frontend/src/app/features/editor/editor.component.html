@@ -29,6 +29,9 @@
       <button class="tbtn redact" [class.active]="tool==='redact'" (click)="tool='redact'" title="Censura"><i class="bi bi-eraser-fill"></i></button>
       <button class="tbtn" [class.active]="tool==='sign'" (click)="tool='sign'" title="Firma"><i class="bi bi-vector-pen"></i></button>
       <button class="tbtn" [class.active]="tool==='crop'" (click)="tool='crop'" title="Ritaglia"><i class="bi bi-crop"></i></button>
+      <div class="divider"></div>
+      <button class="tbtn" (click)="rotatePage(-1)" title="Ruota pagina a sinistra"><i class="bi bi-arrow-counterclockwise"></i></button>
+      <button class="tbtn" (click)="rotatePage(1)" title="Ruota pagina a destra"><i class="bi bi-arrow-clockwise"></i></button>
 
       <!-- contextual controls -->
       <div class="ctx" *ngIf="tool==='text'">
@@ -57,6 +60,9 @@
         <span class="small text-muted">{{ (scale*100) | number:'1.0-0' }}%</span>
         <button class="btn btn-sm btn-light" (click)="setZoom(0.15)" title="Ingrandisci"><i class="bi bi-zoom-in"></i></button>
         <div class="divider"></div>
+        <app-continue-menu [file]="sourceFile" [name]="sourceFile?.name || 'documento.pdf'"
+          label="Altri strumenti" btnClass="btn btn-sm btn-outline-light rounded-pill px-3" align="end"
+          [confirmMsg]="hasEdits() ? 'Hai modifiche non salvate in questo documento: verranno perse. Continuare?' : ''"></app-continue-menu>
         <button class="btn btn-sm btn-success rounded-pill px-3" [disabled]="!hasEdits()" (click)="save()">
           <i class="bi bi-save me-1"></i>Salva
         </button>
@@ -172,6 +178,11 @@
     <i class="bi" [ngClass]="toast.type==='ok' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'"></i>
     <span class="flex-grow-1">{{ toast.msg }}</span>
     <button *ngIf="toast.path" class="btn btn-sm btn-light" (click)="downloadResult()"><i class="bi bi-download me-1"></i>Scarica</button>
+    <button *ngIf="toast.path" class="btn btn-sm btn-light" (click)="continueHere()" title="Riapri il file salvato nell'editor per altre modifiche">
+      <i class="bi bi-pencil-square me-1"></i>Continua qui
+    </button>
+    <app-continue-menu *ngIf="toast.path" [path]="toast.path" [name]="toast.name || 'documento.pdf'"
+      label="Altro strumento" btnClass="btn btn-sm btn-outline-light" [dropUp]="true"></app-continue-menu>
     <button class="btn btn-sm btn-link text-white" (click)="toast=null"><i class="bi bi-x-lg"></i></button>
   </div>
 

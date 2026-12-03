@@ -1,4 +1,4 @@
 export const environment = {
     production: false,
-    apiUrl: 'http://localhost:8080' // Per lo sviluppo locale
+    apiUrl: '' // URL relativi: il proxy di ng serve inoltra /api al backend (proxy.conf.mjs)
 };
