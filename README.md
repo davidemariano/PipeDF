@@ -11,7 +11,7 @@ suite tipo iLovePDF, interamente self-hosted.
 **Converti in PDF:** Immagine a PDF · Scansiona · Word/PowerPoint/Excel in PDF
 **Converti da PDF:** PDF in JPG · Word · PowerPoint · Excel · PDF/A
 **Modifica:** Numeri di Pagina · Filigrana · Modifica (testo/evidenzia/disegna) · Ritaglia · Firma
-**Sicurezza:** Sblocca · Proteggi (password) · Confronta · Censura (redaction reale)
+**Sicurezza:** Sblocca · Proteggi (password) · Confronta · Censura (redaction reale) · Censura Massiva (stesse zone su tutte le pagine, modalità "mostra solo", verifica automatica degli importi residui, modelli riutilizzabili)
 
 L'**editor interattivo** (`/editor`) usa PDF.js per il rendering e permette di:
 disegnare censure, posizionare firme (disegnate o caricate), aggiungere testo,

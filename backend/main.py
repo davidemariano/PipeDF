@@ -9,6 +9,7 @@ from fastapi import FastAPI, UploadFile, File, Depends, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from . import models, database, pdf_tools
@@ -258,6 +259,32 @@ async def process_redact(file: UploadFile = File(...), rects_str: str = Form(...
     rects = json.loads(rects_str)
     res = execute(pdf_tools.redact_pdf, input_path, out, rects)
     return record(db, name, input_path, out, "Censura", {"pages": res.get("pages", 0)})
+
+
+@app.post("/api/process/bulk_redact")
+async def process_bulk_redact(file: UploadFile = File(...), passes_str: str = Form(...),
+                              fill: str = Form("black"), verify: bool = Form(True),
+                              max_plain: float = Form(300.0), keywords: str = Form(""),
+                              db: Session = Depends(database.get_db)):
+    try:
+        passes = json.loads(passes_str)
+        if not isinstance(passes, list):
+            raise ValueError
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Blocchi di zone non validi.")
+    input_path = save_upload(file)
+    name, out = output_path_for(file.filename, "CensuraMassiva")
+    res = execute(pdf_tools.bulk_redact_pdf, input_path, out, passes, fill,
+                  verify, max_plain, keywords.split(","))
+    report = res.get("report")
+    # Only counts are persisted: the detailed report may quote leftover values.
+    meta = {"pages": res.get("pages", 0), "redacted_pages": res.get("redacted_pages", 0),
+            "blocks": len(passes),
+            "flagged_pages": len(report["flagged"]) if report else None}
+    db_file = record(db, name, input_path, out, "Censura massiva", meta)
+    payload = jsonable_encoder(db_file)
+    payload["report"] = report
+    return payload
 
 
 @app.post("/api/process/sign")

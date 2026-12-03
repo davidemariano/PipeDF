@@ -209,8 +209,14 @@ export const TOOLS: ToolDef[] = [
     icon: 'bi-eraser-fill', color: '#2b7cd3', category: 'Sicurezza', endpoint: 'annotate',
     accept: PDF, interactive: 'editor', badge: 'Novità',
   },
+  {
+    id: 'bulk_redact', name: 'Censura Massiva', desc: 'Disegna le zone su una pagina e applicale a tutte le altre.',
+    icon: 'bi-layers-half', color: '#2b7cd3', category: 'Sicurezza', endpoint: 'bulk_redact',
+    accept: PDF, interactive: 'bulk-redact', badge: 'Novità',
+  },
 ];
 
 export function findTool(id: string): ToolDef | undefined {
   return TOOLS.find((t) => t.id === id);
 }
+

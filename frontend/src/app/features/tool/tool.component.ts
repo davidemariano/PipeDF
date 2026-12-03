@@ -45,6 +45,10 @@ export class ToolComponent implements OnInit {
         this.router.navigate(['/editor'], { queryParams: { tool: tool.id } });
         return;
       }
+      if (tool.interactive === 'bulk-redact') {
+        this.router.navigate(['/bulk-redact']);
+        return;
+      }
       this.tool = tool;
       this.reset();
     });

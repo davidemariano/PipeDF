@@ -23,7 +23,7 @@ export interface ParamDef {
   help?: string;
 }
 
-export type InteractiveMode = 'editor' | 'thumbnails' | 'crop';
+export type InteractiveMode = 'editor' | 'thumbnails' | 'crop' | 'bulk-redact';
 
 export interface ToolDef {
   id: string;
@@ -41,4 +41,9 @@ export interface ToolDef {
   interactive?: InteractiveMode;  // routes to the visual workspace
   params?: ParamDef[];
   resultNote?: string; // shown on the result card
+}
+
+export interface BulkRedactReport {
+  checked: number;
+  flagged: { page: number; issues: { type: string; detail: string }[] }[];
 }

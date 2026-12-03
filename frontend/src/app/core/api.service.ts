@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { ProcessedFile } from './models';
+import { BulkRedactReport, ProcessedFile } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -52,5 +52,20 @@ export class ApiService {
     fd.append('rect_str', JSON.stringify(rect));
     fd.append('pages', pages);
     return this.process('crop', fd);
+  }
+
+  bulkRedact(file: File, opts: {
+    passes: { mode: 'keep' | 'hide'; pages: string; zones: { x0: number; y0: number; x1: number; y1: number }[] }[];
+    fill: 'black' | 'white'; verify: boolean; maxPlain: number; keywords: string;
+  }): Observable<ProcessedFile & { report: BulkRedactReport | null }> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('passes_str', JSON.stringify(opts.passes));
+    fd.append('fill', opts.fill);
+    fd.append('verify', String(opts.verify));
+    fd.append('max_plain', String(opts.maxPlain));
+    fd.append('keywords', opts.keywords);
+    return this.http.post<ProcessedFile & { report: BulkRedactReport | null }>(
+      `${this.apiUrl}/api/process/bulk_redact`, fd);
   }
 }
