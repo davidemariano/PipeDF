@@ -40,8 +40,10 @@
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.recent-item:hover .item-actions { opacity: 1; }
-.item-actions button {
+.recent-item:hover .item-actions,
+.item-actions:focus-within { opacity: 1; }
+.item-actions button,
+.item-actions ::ng-deep app-continue-menu > button {
   width: 24px;
   height: 24px;
   border: none;
@@ -53,5 +55,6 @@
   align-items: center;
   justify-content: center;
 }
+.item-actions ::ng-deep app-continue-menu > button:hover,
 .item-actions button:hover { background: #505a6b; color: #fff; }
 .item-actions button.del:hover { background: #e5472d; color: #fff; }

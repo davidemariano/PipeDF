@@ -216,3 +216,23 @@ export function findTool(id: string): ToolDef | undefined {
   return TOOLS.find((t) => t.id === id);
 }
 
+/** Tools that can take a single, already-processed PDF as their input. */
+export function chainableTools(): ToolDef[] {
+  return TOOLS.filter((t) => t.accept.split(',').includes(PDF));
+}
+
+/** Where the input document of a chained operation comes from. */
+export type ToolSource = { path: string; name: string } | { handoff: string };
+
+/** Router target for a tool, optionally pre-loading an input document. */
+export function toolRoute(
+  tool: ToolDef,
+  src?: ToolSource,
+): { commands: any[]; queryParams: Record<string, string> } {
+  const qp: Record<string, string> = !src ? {}
+    : 'handoff' in src ? { handoff: src.handoff }
+    : { src: src.path, name: src.name };
+  if (tool.interactive === 'editor') return { commands: ['/editor'], queryParams: { tool: tool.id, ...qp } };
+  if (tool.interactive === 'bulk-redact') return { commands: ['/bulk-redact'], queryParams: qp };
+  return { commands: ['/tool', tool.id], queryParams: qp };
+}

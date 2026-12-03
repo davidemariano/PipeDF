@@ -4,13 +4,15 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { LibraryService } from '../../core/library.service';
+import { HandoffService } from '../../core/handoff.service';
 import { findTool } from '../../core/tool-catalog';
 import { ProcessedFile, ToolDef } from '../../core/models';
+import { ContinueMenuComponent } from '../../shared/continue-menu/continue-menu.component';
 
 @Component({
   selector: 'app-tool',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ContinueMenuComponent],
   templateUrl: './tool.component.html',
   styleUrl: './tool.component.css',
 })
@@ -24,6 +26,10 @@ export class ToolComponent implements OnInit {
 
   isDragOver = false;
   isProcessing = false;
+  isLoadingSrc = false;
+  /** Name of the file carried over from a previous operation, if any. */
+  chainedFrom: string | null = null;
+  private routeKey = '';
   errorMsg: string | null = null;
   result: ProcessedFile | null = null;
   results: ProcessedFile[] = [];
@@ -33,27 +39,85 @@ export class ToolComponent implements OnInit {
     private router: Router,
     private api: ApiService,
     private library: LibraryService,
+    private handoff: HandoffService,
   ) {}
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe((p) => {
-      const id = p.get('id') || '';
-      const tool = findTool(id);
-      if (!tool) {
-        this.router.navigate(['/']);
-        return;
-      }
-      if (tool.interactive === 'editor') {
-        this.router.navigate(['/editor'], { queryParams: { tool: tool.id } });
-        return;
-      }
-      if (tool.interactive === 'bulk-redact') {
-        this.router.navigate(['/bulk-redact']);
-        return;
-      }
-      this.tool = tool;
-      this.reset();
+    // Tool id and the optional `src`/`name` query params can change together
+    // while the component is reused: read both from the snapshot (already
+    // updated when either observable fires) and react once per navigation.
+    this.route.paramMap.subscribe(() => this.syncWithRoute());
+    this.route.queryParamMap.subscribe(() => this.syncWithRoute());
+  }
+
+  private syncWithRoute(): void {
+    const snap = this.route.snapshot;
+    const id = snap.paramMap.get('id') || '';
+    const src = snap.queryParamMap.get('src');
+    const name = snap.queryParamMap.get('name') || 'documento.pdf';
+    const h = snap.queryParamMap.get('handoff');
+    const key = `${id}|${src ?? ''}|${h ?? ''}`;
+    if (key === this.routeKey) return;
+    this.routeKey = key;
+
+    const tool = findTool(id);
+    if (!tool) {
+      this.router.navigate(['/']);
+      return;
+    }
+    if (tool.interactive === 'editor') {
+      this.router.navigate(['/editor'], { queryParams: { ...snap.queryParams, tool: tool.id } });
+      return;
+    }
+    if (tool.interactive === 'bulk-redact') {
+      this.router.navigate(['/bulk-redact'], { queryParams: snap.queryParams });
+      return;
+    }
+    this.tool = tool;
+    this.reset();
+    if (src) this.loadFromServer(src, name);
+    else if (h) {
+      const file = this.handoff.get(h);
+      if (file) this.useFile(file);
+      else this.errorMsg = 'Il documento non è più disponibile: riaprilo dalla libreria.';
+    }
+  }
+
+  private useFile(file: File): void {
+    if (this.tool.twoFiles) this.fileA = file;
+    else this.files = [file];
+    this.chainedFrom = file.name;
+  }
+
+  /** Pre-load a file produced by a previous operation as this tool's input. */
+  private loadFromServer(path: string, name: string): void {
+    this.isLoadingSrc = true;
+    this.api.fetchFile(path).subscribe({
+      next: (blob) => {
+        this.isLoadingSrc = false;
+        this.useFile(new File([blob], name, { type: blob.type || 'application/pdf' }));
+      },
+      error: () => {
+        this.isLoadingSrc = false;
+        this.errorMsg = 'Impossibile caricare il documento elaborato in precedenza.';
+      },
     });
+  }
+
+  /** True while the carried-over file is still the selected input. */
+  get isChained(): boolean {
+    if (!this.chainedFrom) return false;
+    const f = this.tool.twoFiles ? this.fileA : this.files[0];
+    return f?.name === this.chainedFrom;
+  }
+
+  /** "Elabora un altro": start from an empty form, dropping any carried-over file. */
+  startOver(): void {
+    if (this.route.snapshot.queryParamMap.keys.length) {
+      this.router.navigate(['/tool', this.tool.id]);
+    } else {
+      this.reset();
+    }
   }
 
   reset(): void {
@@ -63,6 +127,7 @@ export class ToolComponent implements OnInit {
     this.result = null;
     this.results = [];
     this.errorMsg = null;
+    this.chainedFrom = null;
     this.params = {};
     (this.tool.params || []).forEach((pr) => (this.params[pr.key] = pr.default));
     this.ranges = this.tool.ranges ? [{ start: 1, end: 1 }] : [];

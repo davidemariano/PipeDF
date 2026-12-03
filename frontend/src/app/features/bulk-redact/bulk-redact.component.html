@@ -314,7 +314,8 @@
             <button class="btn btn-sm btn-success flex-grow-1" (click)="download()"><i class="bi bi-download me-1"></i>Scarica</button>
             <button class="btn btn-sm btn-outline-secondary" (click)="openInEditor()" title="Ritocca nell'editor"><i class="bi bi-pencil-square"></i></button>
           </div>
-
+          <app-continue-menu class="d-block mb-2" [path]="result.path" [name]="result.name"
+            btnClass="btn btn-sm btn-outline-primary w-100" align="end"></app-continue-menu>
 
           <ng-container *ngIf="result.report as rep">
             <div *ngIf="!rep.flagged.length" class="alert alert-success py-2 small mb-0">

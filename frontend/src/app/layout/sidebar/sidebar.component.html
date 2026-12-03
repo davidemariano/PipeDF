@@ -31,6 +31,8 @@
             {{ file.created_at | date:'dd/MM HH:mm' }} • {{ file.metadata_info?.pages || 0 }} pag.
           </small>
           <div class="item-actions">
+            <app-continue-menu *ngIf="isPdf(file)" [path]="file.output_path" [name]="file.filename"
+              label="Modifica con uno strumento" [iconOnly]="true" btnClass="" align="start"></app-continue-menu>
             <button (click)="downloadFile(file); $event.stopPropagation()" title="Scarica"><i class="bi bi-download"></i></button>
             <button class="del" (click)="deleteRef(file, $event)" title="Rimuovi dalla libreria"><i class="bi bi-trash"></i></button>
           </div>

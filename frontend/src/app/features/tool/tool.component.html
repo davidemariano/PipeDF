@@ -25,11 +25,12 @@
           {{ sizeMB(result.metadata_info.original_size) }} MB →
           <strong>{{ sizeMB(result.metadata_info.compressed_size) }} MB</strong>
         </p>
-        <div class="d-flex justify-content-center gap-2 mt-3">
+        <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
           <button class="btn btn-success rounded-pill px-4" (click)="download()">
             <i class="bi bi-download me-2"></i>Scarica
           </button>
-          <button class="btn btn-outline-secondary rounded-pill px-4" (click)="reset()">
+          <app-continue-menu [path]="result.output_path" [name]="result.filename"></app-continue-menu>
+          <button class="btn btn-outline-secondary rounded-pill px-4" (click)="startOver()">
             <i class="bi bi-arrow-repeat me-2"></i>Elabora un altro
           </button>
         </div>
@@ -50,13 +51,23 @@
             </button>
           </li>
         </ul>
-        <button class="btn btn-outline-secondary rounded-pill px-4 mt-3" (click)="reset()">
+        <button class="btn btn-outline-secondary rounded-pill px-4 mt-3" (click)="startOver()">
           <i class="bi bi-arrow-repeat me-2"></i>Elabora un altro
         </button>
       </div>
 
+      <!-- ============ LOADING CARRIED-OVER FILE ============ -->
+      <div *ngIf="isLoadingSrc" class="text-center py-5 text-muted">
+        <span class="spinner-border spinner-border-sm me-2"></span>Caricamento del documento elaborato...
+      </div>
+
       <!-- ============ FORM ============ -->
-      <ng-container *ngIf="!result && !results.length">
+      <ng-container *ngIf="!result && !results.length && !isLoadingSrc">
+        <div class="alert alert-success py-2 small d-flex align-items-center" *ngIf="isChained">
+          <i class="bi bi-link-45deg me-2 fs-5"></i>
+          <span>Stai lavorando sul documento appena elaborato: <strong>{{ chainedFrom }}</strong></span>
+        </div>
+
         <!-- Two-file (compare) -->
         <div *ngIf="tool.twoFiles" class="row g-3 mb-3">
           <div class="col-md-6">

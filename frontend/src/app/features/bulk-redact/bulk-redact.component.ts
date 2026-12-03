@@ -1,11 +1,13 @@
-import { ChangeDetectorRef, Component, ElementRef, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { pdfjsLib, PdfDocument } from '../../core/pdfjs';
 import { ApiService } from '../../core/api.service';
 import { LibraryService } from '../../core/library.service';
+import { HandoffService } from '../../core/handoff.service';
 import { BulkRedactReport } from '../../core/models';
+import { ContinueMenuComponent } from '../../shared/continue-menu/continue-menu.component';
 
 type Mode = 'keep' | 'hide';
 type View = 'source' | 'result';
@@ -67,11 +69,11 @@ function formatPages(pages: number[]): string {
 @Component({
   selector: 'app-bulk-redact',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ContinueMenuComponent],
   templateUrl: './bulk-redact.component.html',
   styleUrl: './bulk-redact.component.css',
 })
-export class BulkRedactComponent {
+export class BulkRedactComponent implements OnInit {
   @ViewChild('canvas') canvasRef?: ElementRef<HTMLCanvasElement>;
   @ViewChild('overlay') overlayRef?: ElementRef<HTMLDivElement>;
 
@@ -131,9 +133,40 @@ export class BulkRedactComponent {
     private api: ApiService,
     private library: LibraryService,
     private router: Router,
+    private route: ActivatedRoute,
+    private handoff: HandoffService,
     private cdr: ChangeDetectorRef,
   ) {
     this.templates = this.readTemplates();
+  }
+
+  private loadedSrc: string | null = null;
+
+  ngOnInit(): void {
+    // `?src=&name=`: open a file produced by a previous operation.
+    this.route.queryParamMap.subscribe((q) => {
+      const src = q.get('src');
+      if (src && src !== this.loadedSrc) this.loadFromServer(src, q.get('name') || 'documento.pdf');
+      const h = q.get('handoff');
+      if (h && !src && `h:${h}` !== this.loadedSrc) {
+        this.loadedSrc = `h:${h}`;
+        const file = this.handoff.get(h);
+        if (file) this.loadFile(file);
+        else this.error = 'Il documento non è più disponibile: riaprilo dalla libreria.';
+      }
+    });
+  }
+
+  private async loadFromServer(path: string, name: string): Promise<void> {
+    this.loadedSrc = path;
+    this.busy = true; this.busyText = 'Apertura documento...';
+    try {
+      const blob = await this.api.fetchFile(path).toPromise();
+      await this.loadFile(new File([blob as Blob], name, { type: 'application/pdf' }));
+    } catch {
+      this.busy = false;
+      this.error = 'Impossibile aprire il documento elaborato in precedenza.';
+    }
   }
 
   // ---- loading ---------------------------------------------------------- //
@@ -177,6 +210,10 @@ export class BulkRedactComponent {
   }
 
   closeDoc(): void {
+    this.loadedSrc = null;
+    if (this.route.snapshot.queryParamMap.keys.length) {
+      this.router.navigate([], { relativeTo: this.route, queryParams: {} });
+    }
     this.sourceDoc = null;
     this.resultDoc = null;
     this.sourceFile = null;
