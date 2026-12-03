@@ -166,12 +166,23 @@ async def process_merge(files: list[UploadFile] = File(...), db: Session = Depen
 
 
 @app.post("/api/process/split")
-async def process_split(file: UploadFile = File(...), start_page: int = Form(...),
-                        end_page: int = Form(...), db: Session = Depends(database.get_db)):
+async def process_split(file: UploadFile = File(...), ranges_str: str = Form(...),
+                        db: Session = Depends(database.get_db)):
     input_path = save_upload(file)
-    name, out = output_path_for(file.filename, "Dividi")
-    res = execute(pdf_tools.split_pdf, input_path, out, start_page, end_page)
-    return record(db, name, input_path, out, "Dividi", {"pages": res.get("pages", 0)})
+    range_list = json.loads(ranges_str)
+    if not range_list:
+        raise HTTPException(status_code=400, detail="Specifica almeno un intervallo di pagine.")
+    results = []
+    for i, (start_page, end_page) in enumerate(range_list, start=1):
+        suffix = f"Dividi_p{i:02d}_{start_page}-{end_page}"
+        name, out = output_path_for(file.filename, suffix, ext=".pdf")
+        res = execute(pdf_tools.split_pdf, input_path, out, start_page, end_page)
+        results.append(record(db, name, input_path, out, "Dividi", {"pages": res.get("pages", 0)}))
+    # Each record()'s commit() expires previously-returned instances in this
+    # session; refresh them all before serializing the response.
+    for r in results:
+        db.refresh(r)
+    return results
 
 
 @app.post("/api/process/remove_pages")

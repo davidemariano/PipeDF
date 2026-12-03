@@ -34,8 +34,8 @@ export class ApiService {
 
   // ---- Generic processor ------------------------------------------------ //
   /** POST to /api/process/<endpoint> with a pre-built FormData payload. */
-  process(endpoint: string, formData: FormData): Observable<ProcessedFile> {
-    return this.http.post<ProcessedFile>(`${this.apiUrl}/api/process/${endpoint}`, formData);
+  process(endpoint: string, formData: FormData): Observable<ProcessedFile | ProcessedFile[]> {
+    return this.http.post<ProcessedFile | ProcessedFile[]>(`${this.apiUrl}/api/process/${endpoint}`, formData);
   }
 
   // ---- Typed convenience wrappers (used by the editor) ------------------ //
@@ -43,7 +43,7 @@ export class ApiService {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('ops_str', JSON.stringify(ops));
-    return this.process('annotate', fd);
+    return this.http.post<ProcessedFile>(`${this.apiUrl}/api/process/annotate`, fd);
   }
 
   crop(file: File, rect: any, pages: string = ''): Observable<ProcessedFile> {
@@ -51,7 +51,7 @@ export class ApiService {
     fd.append('file', file);
     fd.append('rect_str', JSON.stringify(rect));
     fd.append('pages', pages);
-    return this.process('crop', fd);
+    return this.http.post<ProcessedFile>(`${this.apiUrl}/api/process/crop`, fd);
   }
 
   bulkRedact(file: File, opts: {

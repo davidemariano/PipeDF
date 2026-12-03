@@ -38,6 +38,7 @@ export interface ToolDef {
   multiple?: boolean;  // accept multiple files
   minFiles?: number;
   twoFiles?: boolean;  // compare: two separate uploads
+  ranges?: boolean;    // split: repeatable start/end page-range editor
   interactive?: InteractiveMode;  // routes to the visual workspace
   params?: ParamDef[];
   resultNote?: string; // shown on the result card

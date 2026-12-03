@@ -19,13 +19,9 @@ export const TOOLS: ToolDef[] = [
     accept: PDF, multiple: true, minFiles: 2,
   },
   {
-    id: 'split', name: 'Dividi PDF', desc: 'Estrai un intervallo di pagine in un nuovo PDF.',
+    id: 'split', name: 'Dividi PDF', desc: 'Estrai uno o più intervalli di pagine: un file per ciascuno.',
     icon: 'bi-scissors', color: '#e5472d', category: 'Organizza', endpoint: 'split',
-    accept: PDF,
-    params: [
-      { key: 'start_page', label: 'Pagina iniziale', type: 'number', default: 1, min: 1 },
-      { key: 'end_page', label: 'Pagina finale', type: 'number', default: 1, min: 1 },
-    ],
+    accept: PDF, ranges: true,
   },
   {
     id: 'remove_pages', name: 'Rimuovi Pagine PDF', desc: 'Elimina le pagine che non ti servono.',
@@ -176,7 +172,7 @@ export const TOOLS: ToolDef[] = [
   {
     id: 'crop', name: 'Ritaglia PDF', desc: 'Ritaglia i margini delle pagine.',
     icon: 'bi-crop', color: '#b04bd6', category: 'Modifica', endpoint: 'crop',
-    accept: PDF, interactive: 'editor', badge: 'Novità',
+    accept: PDF, interactive: 'editor'
   },
   {
     id: 'sign', name: 'Firma PDF', desc: 'Disegna o carica la tua firma e posizionala.',
@@ -207,7 +203,7 @@ export const TOOLS: ToolDef[] = [
   {
     id: 'redact', name: 'Censura PDF', desc: 'Oscura permanentemente informazioni sensibili.',
     icon: 'bi-eraser-fill', color: '#2b7cd3', category: 'Sicurezza', endpoint: 'annotate',
-    accept: PDF, interactive: 'editor', badge: 'Novità',
+    accept: PDF, interactive: 'editor',
   },
   {
     id: 'bulk_redact', name: 'Censura Massiva', desc: 'Disegna le zone su una pagina e applicale a tutte le altre.',

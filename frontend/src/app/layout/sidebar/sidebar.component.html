@@ -21,7 +21,7 @@
     </div>
 
     <div class="recent-list">
-      <div *ngFor="let file of recentFiles" class="recent-item" (click)="downloadFile(file)">
+      <div *ngFor="let file of recentFiles" class="recent-item" (click)="openInEditor(file, $event)">
         <div class="d-flex w-100 justify-content-between align-items-center">
           <small class="text-truncate flex-grow-1 pe-2" [title]="file.filename">{{ file.filename }}</small>
           <span class="badge rounded-pill">{{ file.tool_used }}</span>
@@ -31,7 +31,6 @@
             {{ file.created_at | date:'dd/MM HH:mm' }} • {{ file.metadata_info?.pages || 0 }} pag.
           </small>
           <div class="item-actions">
-            <button *ngIf="isPdf(file)" (click)="openInEditor(file, $event)" title="Apri nell'editor"><i class="bi bi-pencil"></i></button>
             <button (click)="downloadFile(file); $event.stopPropagation()" title="Scarica"><i class="bi bi-download"></i></button>
             <button class="del" (click)="deleteRef(file, $event)" title="Rimuovi dalla libreria"><i class="bi bi-trash"></i></button>
           </div>

@@ -846,6 +846,7 @@ def annotate_pdf(input_path: str, output_path: str, ops: dict):
       drawings:   [{page,points:[[x,y]...],color:[r,g,b],width}]
       images:     [{page,x,y,w,h,data:"<dataURL|base64 png>"}]
       redactions: [{page,x0,y0,x1,y1}]
+      rotations:  [{page,angle}] extra clockwise rotation in degrees (90/180/270)
       order:      [1,2,...] final sequence of original page numbers (reorder/delete)
     """
     doc = fitz.open(input_path)
@@ -853,6 +854,13 @@ def annotate_pdf(input_path: str, output_path: str, ops: dict):
 
     def valid(p):
         return 1 <= int(p) <= n
+
+    # Rotations first: annotation coordinates refer to the rotated view.
+    for r in ops.get("rotations", []):
+        if not valid(r.get("page", 0)):
+            continue
+        page = doc[int(r["page"]) - 1]
+        page.set_rotation((page.rotation + int(r.get("angle", 0))) % 360)
 
     for t in ops.get("texts", []):
         if not valid(t.get("page", 0)):

@@ -20,11 +20,13 @@ export class ToolComponent implements OnInit {
   fileA: File | null = null;
   fileB: File | null = null;
   params: Record<string, any> = {};
+  ranges: { start: number; end: number }[] = [];
 
   isDragOver = false;
   isProcessing = false;
   errorMsg: string | null = null;
   result: ProcessedFile | null = null;
+  results: ProcessedFile[] = [];
 
   constructor(
     private route: ActivatedRoute,
@@ -59,9 +61,11 @@ export class ToolComponent implements OnInit {
     this.fileA = null;
     this.fileB = null;
     this.result = null;
+    this.results = [];
     this.errorMsg = null;
     this.params = {};
     (this.tool.params || []).forEach((pr) => (this.params[pr.key] = pr.default));
+    this.ranges = this.tool.ranges ? [{ start: 1, end: 1 }] : [];
   }
 
   // ---- file handling ---------------------------------------------------- //
@@ -95,6 +99,9 @@ export class ToolComponent implements OnInit {
     [this.files[i], this.files[j]] = [this.files[j], this.files[i]];
   }
 
+  addRange(): void { this.ranges.push({ start: 1, end: 1 }); }
+  removeRange(i: number): void { this.ranges.splice(i, 1); }
+
   onPick(which: 'a' | 'b', e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files?.length) {
@@ -107,6 +114,7 @@ export class ToolComponent implements OnInit {
     if (this.isProcessing) return false;
     if (this.tool.twoFiles) return !!(this.fileA && this.fileB);
     if (this.tool.multiple) return this.files.length >= (this.tool.minFiles || 1);
+    if (this.tool.ranges) return this.files.length === 1 && this.ranges.length > 0;
     return this.files.length === 1;
   }
 
@@ -116,6 +124,7 @@ export class ToolComponent implements OnInit {
     this.isProcessing = true;
     this.errorMsg = null;
     this.result = null;
+    this.results = [];
 
     const fd = new FormData();
     if (this.tool.twoFiles) {
@@ -132,11 +141,19 @@ export class ToolComponent implements OnInit {
       if (v === undefined || v === null) v = '';
       fd.append(pr.key, String(v));
     });
+    if (this.tool.ranges) {
+      const payload = this.ranges.map((r) => [Number(r.start) || 1, Number(r.end) || 1]);
+      fd.append('ranges_str', JSON.stringify(payload));
+    }
 
     this.api.process(this.tool.endpoint, fd).subscribe({
       next: (res) => {
         this.isProcessing = false;
-        this.result = res;
+        if (Array.isArray(res)) {
+          this.results = res;
+        } else {
+          this.result = res;
+        }
         this.library.notifyChange();
       },
       error: (err) => {
@@ -146,8 +163,9 @@ export class ToolComponent implements OnInit {
     });
   }
 
-  download(): void {
-    if (this.result) window.open(this.api.downloadFileUrl(this.result.output_path), '_blank');
+  download(file?: ProcessedFile): void {
+    const f = file || this.result;
+    if (f) window.open(this.api.downloadFileUrl(f.output_path), '_blank');
   }
 
   sizeMB(bytes: number): string { return (bytes / 1024 / 1024).toFixed(2); }

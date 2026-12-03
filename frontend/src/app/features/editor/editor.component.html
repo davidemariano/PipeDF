@@ -29,6 +29,9 @@
       <button class="tbtn redact" [class.active]="tool==='redact'" (click)="tool='redact'" title="Censura"><i class="bi bi-eraser-fill"></i></button>
       <button class="tbtn" [class.active]="tool==='sign'" (click)="tool='sign'" title="Firma"><i class="bi bi-vector-pen"></i></button>
       <button class="tbtn" [class.active]="tool==='crop'" (click)="tool='crop'" title="Ritaglia"><i class="bi bi-crop"></i></button>
+      <div class="divider"></div>
+      <button class="tbtn" (click)="rotatePage(-1)" title="Ruota pagina a sinistra"><i class="bi bi-arrow-counterclockwise"></i></button>
+      <button class="tbtn" (click)="rotatePage(1)" title="Ruota pagina a destra"><i class="bi bi-arrow-clockwise"></i></button>
 
       <!-- contextual controls -->
       <div class="ctx" *ngIf="tool==='text'">
